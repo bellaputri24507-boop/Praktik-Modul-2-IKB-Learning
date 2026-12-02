@@ -196,13 +196,18 @@ input:focus,select:focus,textarea:focus{outline:none;border-color:#3b82f6;box-sh
       <div class="row"><button class="btn sm" id="bCsv">Export CSV</button><button class="btn sm s" id="bDummy">Tambah data contoh</button><button class="btn sm s" id="bDelDummy">Hapus data contoh</button><button class="btn sm d" id="bDelAll">Hapus semua data</button></div></div>
       <div class="tw" style="margin-top:10px"><table><thead><tr><th>Nama</th><th>Waktu</th><th>Pilar</th><th>Skor</th><th>Status</th><th></th></tr></thead><tbody id="tb"></tbody></table></div>
       <p class="muted" id="empty" hidden>Belum ada data.</p>
-      <p class="muted">Data tersimpan di browser perangkat ini (localStorage).</p></div>
+      <p class="muted" id="conn"></p></div>
   </div>
 </section>
 </div>
 <div class="ov" id="ov" hidden><div class="mb" id="mb"></div></div>
 
 <script>
+/* ====== ISI 2 BARIS INI DENGAN DATA DARI SUPABASE ====== */
+var SUPABASE_URL='https://myzpgbebcfcxfwxssnlc.supabase.co';   // contoh: https://abcdxyz.supabase.co
+var SUPABASE_KEY='sb_publishable_EcxaYvLdgwAbv2mn0lPOYg_xoqaZaxW';   // anon / publishable key
+/* ======================================================= */
+var SB=!!(SUPABASE_URL&&SUPABASE_KEY);
 var KEY='langkah_praktik_v1',PIL=['Edukasi','Hiburan','Inspirasi','Penawaran'],
 DAYS=['Senin','Selasa','Rabu','Kamis','Jumat','Sabtu','Minggu'],
 FMT=['Reels','Carousel','Foto','Story','Video singkat','Live'],
@@ -210,8 +215,13 @@ PROMO=['Diskon 10% akhir pekan','Bundling sepatu + 2 kaus kaki hemat Rp25.000','
 mem=[],force=false,unlocked=false,EMO={Edukasi:'📚',Hiburan:'🎭',Inspirasi:'✨',Penawaran:'🏷️'};
 function $(i){return document.getElementById(i)}
 function esc(s){return String(s==null?'':s).replace(/[&<>"]/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]})}
-function load(){try{var r=localStorage.getItem(KEY);return r?JSON.parse(r):mem}catch(e){return mem}}
-function save(a){mem=a;try{localStorage.setItem(KEY,JSON.stringify(a))}catch(e){}}
+function load(){if(SB)return mem;try{var r=localStorage.getItem(KEY);return r?JSON.parse(r):mem}catch(e){return mem}}
+function save(a){var old=mem;mem=a;try{localStorage.setItem(KEY,JSON.stringify(a))}catch(e){}
+ if(!SB)return;
+ if(!a.length&&old.length){rq('submissions?id=gt.0',{method:'DELETE'}).catch(rErr);return}
+ var oi={},ni={};old.forEach(function(x){oi[x.id]=1});a.forEach(function(x){ni[x.id]=1});
+ a.filter(function(x){return !oi[x.id]}).forEach(rIns);
+ old.filter(function(x){return !ni[x.id]}).forEach(function(x){rq('submissions?id=eq.'+x.id,{method:'DELETE'}).catch(rErr)})}
 function opts(arr,ph){return '<option value="">'+ph+'</option>'+arr.map(function(x){return '<option>'+esc(x)+'</option>'}).join('')}
 
 /* Post cards */
@@ -274,6 +284,21 @@ $('bNew').onclick=function(){
  document.querySelectorAll('.nl').forEach(function(e){e.textContent='Catatan'});
  $('msgs').innerHTML='';resetForce();document.querySelectorAll('.post').forEach(function(e){e.dataset.p='';e.querySelector('.pe').textContent='❔'});updateHud();$('doneArea').hidden=true;$('formArea').hidden=false;window.scrollTo(0,0)};
 
+/* Supabase */
+function rq(path,opt){opt=opt||{};var h={apikey:SUPABASE_KEY,'Content-Type':'application/json'};
+ if(SUPABASE_KEY.indexOf('eyJ')===0)h.Authorization='Bearer '+SUPABASE_KEY;opt.headers=h;
+ return fetch(SUPABASE_URL.replace(/\/$/,'')+'/rest/v1/'+path,opt).then(function(r){if(!r.ok)throw new Error(r.status);return r})}
+function rErr(){toast('\u26a0\ufe0f Gagal terhubung ke server')}
+function rIns(d){rq('submissions',{method:'POST',body:JSON.stringify({id:d.id,data:d})}).catch(rErr)}
+var sig='';
+function sync(){if(!SB)return;
+ rq('submissions?select=data&order=id.asc').then(function(r){return r.json()}).then(function(rows){
+  var a=rows.map(function(x){return x.data}),t=JSON.stringify(a);
+  $('conn').textContent='\ud83d\udfe2 Terhubung ke Supabase \u00b7 data dari semua perangkat, diperbarui otomatis';
+  if(t!==sig){sig=t;mem=a;render()}
+ }).catch(function(){$('conn').textContent='\ud83d\udd34 Gagal terhubung ke Supabase. Cek URL, key, dan kebijakan RLS.'})}
+setInterval(function(){if(SB&&unlocked&&!$('vA').hidden)sync()},8000);
+if(!SB)$('conn').textContent='\u26aa Mode lokal: data hanya tersimpan di browser ini.';
 /* Game */
 function calc(d){var n=[d.name,d.usia,d.kerja,d.belanja,d.lokasi,d.segmen,d.alasan,d.pos].filter(Boolean).length;
  d.posts.forEach(function(p){[p.day,p.time,p.pillar,p.format,p.idea].forEach(function(v){if(v)n++})});return{n:n,pct:Math.round(n/28*100)}}
@@ -306,7 +331,7 @@ function countUp(){var n=load().length;if(lastTot===n)return;lastTot=n;
 updateHud();
 /* Tabs */
 function tab(a){$('vP').hidden=a;$('vA').hidden=!a;$('tP').className='tab'+(a?'':' on');$('tA').className='tab'+(a?' on':'');
- if(a){$('gate').hidden=unlocked;$('dash').hidden=!unlocked;if(unlocked)render()}}
+ if(a){$('gate').hidden=unlocked;$('dash').hidden=!unlocked;if(unlocked){render();sync()}}}
 $('tP').onclick=function(){tab(false)};$('tA').onclick=function(){tab(true)};
 $('bPin').onclick=function(){if($('pin').value==='1234'){unlocked=true;tab(true)}else $('pinErr').hidden=false};
 $('pin').onkeydown=function(e){if(e.key==='Enter')$('bPin').click()};
